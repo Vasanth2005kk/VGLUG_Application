@@ -10,7 +10,7 @@ from datetime import timedelta
 from sqlalchemy import exists, or_, select
 
 from ..extensions import db
-from ..models import ContentItem, ContentMedia, FooterSettings, Media, PageMedia, SitePage, utcnow
+from ..models import ContentItem, ContentMedia, FooterSettings, Media, PageMedia, SitePage, Sponsor, utcnow
 from .markdown import extract_media_paths
 from .storage import delete_stored_files
 
@@ -110,6 +110,8 @@ def references(media_id: int) -> list[dict]:
     footer = db.session.get(FooterSettings, 1)
     if footer and footer.donation_qr_media_id == media_id:
         refs.append({"kind": "footer", "id": 1, "title": "Footer", "usage": "donation QR code"})
+    for sponsor in db.session.scalars(select(Sponsor).where(Sponsor.logo_media_id == media_id)):
+        refs.append({"kind": "sponsor", "id": sponsor.id, "title": sponsor.name, "usage": "sponsor logo"})
     return refs
 
 
@@ -126,7 +128,10 @@ def is_media_public(media_id: int) -> bool:
         .where(SitePage.status == "published", PageMedia.media_id == media_id)
     )
     footer = select(FooterSettings.id).where(FooterSettings.donation_qr_media_id == media_id)
-    return db.session.scalar(select(exists(published_content) | exists(published_page) | exists(footer)))
+    sponsor = select(Sponsor.id).where(Sponsor.logo_media_id == media_id, Sponsor.is_visible.is_(True))
+    return db.session.scalar(
+        select(exists(published_content) | exists(published_page) | exists(footer) | exists(sponsor))
+    )
 
 
 def orphan_query(min_age: timedelta = timedelta(hours=1)):
@@ -138,6 +143,7 @@ def orphan_query(min_age: timedelta = timedelta(hours=1)):
         .where(~exists().where(ContentMedia.media_id == Media.id))
         .where(~exists().where(PageMedia.media_id == Media.id))
         .where(~exists().where(FooterSettings.donation_qr_media_id == Media.id))
+        .where(~exists().where(Sponsor.logo_media_id == Media.id))
         .order_by(Media.created_at)
     )
 

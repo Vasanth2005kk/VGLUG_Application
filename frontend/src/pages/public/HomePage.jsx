@@ -1,7 +1,9 @@
+import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import Icon from '../../components/Icon'
 import Wave from '../../components/Wave'
-import { useDocumentTitle } from '../../hooks/useApi'
+import { useApi, useDocumentTitle } from '../../hooks/useApi'
+import { TYPE_META, formatDate } from '../../lib/format'
 
 const TELEGRAM_URL = 'https://t.me/vpmglug'
 const MAILING_LIST_URL = 'https://groups.google.com/forum/#!forum/viluppuramglug/join'
@@ -27,12 +29,25 @@ const WHAT_WE_DO = [
   },
 ]
 
-// Add a `photo` URL to replace the placeholder in a circle.
-const JOURNEY = [
-  { title: 'Mini Debian Conference Tamil Nadu 2023', date: 'Dec 2022', tone: 'red' },
-  { title: 'இலவச திறன் மேம்பாட்டு பயிற்சி தொடக்க விழா', date: 'Aug 2022', tone: 'maroon', lang: 'ta' },
-  { title: 'VGLUG Wikimedia Hackathon 2022', date: 'May 2022', tone: 'dark' },
+// Shown only until an admin stars a blog, event or meetup (admin → content list → ★).
+const JOURNEY_FALLBACK = [
+  { id: 'f1', title: 'Mini Debian Conference Tamil Nadu 2023', date: 'Dec 2022' },
+  { id: 'f2', title: 'இலவச திறன் மேம்பாட்டு பயிற்சி தொடக்க விழா', date: 'Aug 2022', lang: 'ta' },
+  { id: 'f3', title: 'VGLUG Wikimedia Hackathon 2022', date: 'May 2022' },
 ]
+const JOURNEY_TONES = ['red', 'maroon', 'dark']
+
+function journeyEntry(item) {
+  const when = item.event?.starts_at || item.published_at
+  return {
+    id: item.id,
+    title: item.title,
+    to: item.path,
+    photo: item.card_image?.thumb_url,
+    label: TYPE_META[item.type]?.label,
+    date: formatDate(when, { day: undefined }),
+  }
+}
 
 const AWARDS = [
   { year: '2021', title: 'Achievers Award', from: 'from the Chief Minister of Tamil Nadu' },
@@ -70,28 +85,66 @@ function WhatWeDo() {
   )
 }
 
+const JOURNEY_AUTOPLAY_MS = 3500
+
 function Journey() {
+  const starred = useApi('/api/starred')
+  const trackRef = useRef(null)
+  const paused = useRef(false)
+
+  const entries = starred.data?.length ? starred.data.map(journeyEntry) : starred.loading ? [] : JOURNEY_FALLBACK
+
+  // Auto-scroll one card at a time and loop back to the start. It pauses while the visitor hovers,
+  // focuses or touches the track, when the tab is hidden, and is off for reduced-motion users.
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined
+    const timer = setInterval(() => {
+      const el = trackRef.current
+      if (!el || paused.current || document.hidden || el.scrollWidth <= el.clientWidth + 4) return
+      if (el.scrollLeft + el.clientWidth >= el.scrollWidth - 4) {
+        el.scrollTo({ left: 0, behavior: 'smooth' })
+        return
+      }
+      const card = el.querySelector('li')
+      const gap = parseFloat(getComputedStyle(el).columnGap) || 0
+      el.scrollBy({ left: card.offsetWidth + gap, behavior: 'smooth' })
+    }, JOURNEY_AUTOPLAY_MS)
+    return () => clearInterval(timer)
+  }, [entries.length])
+
+  const pause = () => { paused.current = true }
+  const resume = () => { paused.current = false }
+
   return (
     <section className="home-section" aria-labelledby="journey-title">
       <div className="container">
         <div className="home-journey-head">
-          <h2 id="journey-title"><span className="home-star" aria-hidden="true">★</span> From our journey</h2>
+          <h2 id="journey-title"><span className="home-star" aria-hidden="true">★</span> Our Milestones</h2>
           <Link to="/events" className="home-more">All events <Icon name="arrow" /></Link>
         </div>
         <div className="home-journey">
           <svg className="home-journey-line" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true">
             <path d="M0 80 C 80 40, 130 30, 200 70 S 340 170, 480 110 S 660 10, 800 60 S 980 190, 1040 150 S 1150 90, 1200 50" />
           </svg>
-          <ul>
-            {JOURNEY.map((j) => (
-              <li key={j.date}>
-                <div className="home-photo">
-                  {j.photo ? <img src={j.photo} alt="" loading="lazy" /> : <Icon name="image" />}
-                </div>
-                <span className={`home-date home-date-${j.tone}`}>{j.date}</span>
-                <h3 lang={j.lang}>{j.title}</h3>
-              </li>
-            ))}
+          <ul ref={trackRef} aria-busy={starred.loading}
+            onMouseEnter={pause} onMouseLeave={resume} onFocus={pause} onBlur={resume}
+            onTouchStart={pause} onTouchEnd={resume}>
+            {entries.map((j, i) => {
+              const body = (
+                <>
+                  <div className="home-photo">
+                    {j.photo ? <img src={j.photo} alt="" loading="lazy" /> : <Icon name="image" />}
+                  </div>
+                  {(j.date || j.label) && (
+                    <span className={`home-date home-date-${JOURNEY_TONES[i % JOURNEY_TONES.length]}`}>
+                      {[j.label, j.date].filter(Boolean).join(' · ')}
+                    </span>
+                  )}
+                  <h3 lang={j.lang}>{j.title}</h3>
+                </>
+              )
+              return <li key={j.id}>{j.to ? <Link to={j.to} className="home-journey-card">{body}</Link> : body}</li>
+            })}
           </ul>
         </div>
       </div>
@@ -99,16 +152,45 @@ function Journey() {
   )
 }
 
-function Volunteers() {
+function SponsorTile({ sponsor }) {
+  const tip = sponsor.description ? `${sponsor.name} · ${sponsor.description}` : sponsor.name
+  const body = (
+    <>
+      {sponsor.logo
+        ? <img src={sponsor.logo.thumb_url || sponsor.logo.url} alt={sponsor.name} loading="lazy" />
+        : <span className="home-sponsor-fallback">{sponsor.name}</span>}
+      {/* The name appears on hover/focus; screen readers get it from the logo's alt text. */}
+      {sponsor.logo && <span className="home-sponsor-name" aria-hidden="true">{sponsor.name}</span>}
+    </>
+  )
+  return sponsor.url ? (
+    <a className="home-sponsor" href={sponsor.url} target="_blank" rel="noopener noreferrer" title={tip}>
+      {body}<span className="visually-hidden"> (opens in a new tab)</span>
+    </a>
+  ) : <div className="home-sponsor" title={tip}>{body}</div>
+}
+
+function Sponsors() {
+  const { data } = useApi('/api/sponsors')
+  // Managed in admin → Sponsors; the section stays hidden until a sponsor is visible.
+  if (!data?.length) return null
+
+  // Same maroon band with wavy edges as “What we do”.
   return (
-    <section className="home-section home-statement" aria-labelledby="volunteers-title">
-      <div className="container">
-        <h2 id="volunteers-title">Built by our volunteers</h2>
-        <p>
-          We made <mark>Sangailakkiyam</mark> to read Sangam literature, <mark>Spell4Wiki</mark> to give Wikipedia a
-          voice, <mark>VizhiTamil</mark> so Tamil books can be heard — and brought <mark>Mozilla, VLC &amp; NewPipe</mark> into Tamil.
-        </p>
+    <section className="home-band home-sponsors" aria-labelledby="sponsors-title">
+      <Wave />
+      <div className="home-band-inner">
+        <div className="container">
+          <div className="home-band-head">
+            <h2 id="sponsors-title">CSR Sponsors</h2>
+            <p>Organisations whose CSR support keeps our training and events free for everyone.</p>
+          </div>
+          <ul className="home-sponsors-grid">
+            {data.map((sp) => <li key={sp.id}><SponsorTile sponsor={sp} /></li>)}
+          </ul>
+        </div>
       </div>
+      <Wave flip />
     </section>
   )
 }
@@ -117,7 +199,7 @@ function Awards() {
   return (
     <section className="home-section home-awards" aria-labelledby="awards-title">
       <div className="container">
-        <h2 id="awards-title">Recognised for change</h2>
+        <h2 id="awards-title">Our Accolades</h2>
         <ul>
           {AWARDS.map((a) => (
             <li key={a.title} className={a.featured ? 'is-featured' : undefined}>
@@ -217,7 +299,7 @@ export default function HomePage() {
       <div className="home-sections">
         <WhatWeDo />
         <Journey />
-        <Volunteers />
+        <Sponsors />
         <Awards />
       </div>
     </>

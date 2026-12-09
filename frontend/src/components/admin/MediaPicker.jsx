@@ -15,6 +15,7 @@ export const CATEGORY_OPTIONS = [
   { value: 'join-us', label: 'Join Us' },
   { value: 'pages', label: 'Pages' },
   { value: 'footer', label: 'Footer' },
+  { value: 'sponsors', label: 'Sponsors' },
 ]
 
 export function Uploader({ category, onUploaded, kind }) {

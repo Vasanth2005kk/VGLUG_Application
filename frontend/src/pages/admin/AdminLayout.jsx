@@ -16,6 +16,8 @@ const NAV = [
       { to: '/admin/content/meetup', label: 'Meetups', icon: 'users' },
       { to: '/admin/content/event', label: 'Events', icon: 'calendar' },
       { to: '/admin/content/blog', label: 'Blogs', icon: 'file' },
+      { to: '/admin/starred', label: 'Starred', icon: 'star' },
+      { to: '/admin/sponsors', label: 'Sponsors', icon: 'award' },
       { to: '/admin/pages', label: 'Pages', icon: 'layout' },
       { to: '/admin/media', label: 'Media library', icon: 'image' },
     ],

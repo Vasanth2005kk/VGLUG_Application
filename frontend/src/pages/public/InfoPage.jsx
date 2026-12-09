@@ -1,11 +1,30 @@
 import { Link } from 'react-router-dom'
 import Html from '../../components/Html'
 import Icon, { PLATFORM_LABELS, SocialIcon } from '../../components/Icon'
+import OsmMap from '../../components/OsmMap'
 import PageSections from '../../components/PageSections'
 import { EmptyState, ErrorState, Loading } from '../../components/States'
 import { useSite } from '../../context/SiteContext'
 import { useApi, useDocumentTitle } from '../../hooks/useApi'
 import { isExternal } from '../../lib/format'
+import { osmDirectionsUrl, osmViewUrl } from '../../lib/osm'
+
+function ContactMap({ map, address, name }) {
+  const label = [name, address].filter(Boolean).join('\n')
+  return (
+    <div className="contact-map">
+      <OsmMap lat={map.lat} lng={map.lng} zoom={map.zoom} label={label} title={`Map showing ${name || 'our location'}`} />
+      <div className="contact-map-links">
+        <a href={osmViewUrl(map.lat, map.lng, map.zoom)} target="_blank" rel="noopener noreferrer">
+          <Icon name="pin" /> Open in OpenStreetMap<span className="visually-hidden"> (opens in a new tab)</span>
+        </a>
+        <a href={osmDirectionsUrl(map.lat, map.lng)} target="_blank" rel="noopener noreferrer">
+          <Icon name="arrow" /> Get directions<span className="visually-hidden"> (opens in a new tab)</span>
+        </a>
+      </div>
+    </div>
+  )
+}
 
 const FALLBACK_TITLES = { about: 'About Us', join: 'Join Us', contact: 'Contact Us' }
 
@@ -29,7 +48,7 @@ function ContactDetails() {
             <h2 id="contact-details">Contact details</h2>
           </div>
         </div>
-        {items.length || f.social_links?.length ? (
+        {items.length || f.social_links?.length || f.map ? (
           <>
           <div className="contact-grid">
             {items.map((it) => (
@@ -39,6 +58,7 @@ function ContactDetails() {
               </div>
             ))}
           </div>
+          {f.map && <ContactMap map={f.map} address={f.address} name={f.org_name} />}
           {f.social_links?.length > 0 && (
             <ul className="contact-socials" aria-label="Social media">
               {f.social_links.map((sl) => (

@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 
 from sqlalchemy import CheckConstraint, Index, UniqueConstraint, func
+from sqlalchemy import false as sa_false
 from sqlalchemy.dialects.postgresql import JSONB
 
 from .extensions import db
@@ -52,7 +53,7 @@ class Media(TimestampMixin, db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     storage_provider = db.Column(db.String(20), nullable=False, default="local")
-    category = db.Column(db.String(20), nullable=False)  # blogs, events, meetups, join-us, footer, pages
+    category = db.Column(db.String(20), nullable=False)  # blogs, events, meetups, join-us, footer, pages, sponsors
     relative_path = db.Column(db.String(255), nullable=False, unique=True)
     thumb_relative_path = db.Column(db.String(255))
     stored_filename = db.Column(db.String(128), nullable=False)
@@ -103,6 +104,8 @@ class ContentItem(TimestampMixin, db.Model):
     source_modified_at = db.Column(db.DateTime(timezone=True))
     import_status = db.Column(db.String(20), nullable=False, default="", server_default="")
     import_notes = db.Column(db.Text, nullable=False, default="", server_default="")
+    # Starred by an admin: shown in "From our journey" on the home page.
+    is_starred = db.Column(db.Boolean, nullable=False, default=False, server_default=sa_false())
 
     cover = db.relationship("Media", foreign_keys=[cover_media_id])
     author = db.relationship("Admin", foreign_keys=[author_id])
@@ -306,11 +309,23 @@ class FooterSettings(db.Model):
     bank_branch = db.Column(db.String(120), nullable=False, default="", server_default="")
     upi_id = db.Column(db.String(120), nullable=False, default="", server_default="")
     copyright_text = db.Column(db.String(300), nullable=False, default="")
+    # Office location for the OpenStreetMap map on the Contact page; no map while unset.
+    map_lat = db.Column(db.Float)
+    map_lng = db.Column(db.Float)
+    map_zoom = db.Column(db.Integer, nullable=False, default=16, server_default="16")
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=func.now(), default=utcnow, onupdate=utcnow)
 
     donation_qr = db.relationship("Media")
 
-    __table_args__ = (CheckConstraint("id = 1", name="singleton"),)
+    __table_args__ = (
+        CheckConstraint("id = 1", name="singleton"),
+        CheckConstraint(
+            "(map_lat IS NULL AND map_lng IS NULL) OR "
+            "(map_lat BETWEEN -90 AND 90 AND map_lng BETWEEN -180 AND 180)",
+            name="map_location_valid",
+        ),
+        CheckConstraint("map_zoom BETWEEN 3 AND 19", name="map_zoom_valid"),
+    )
 
 
 SOCIAL_PLATFORMS = (
@@ -327,6 +342,22 @@ class SocialLink(db.Model):
     url = db.Column(db.String(500), nullable=False)
     label = db.Column(db.String(80), nullable=False, default="")
     position = db.Column(db.Integer, nullable=False, default=0)
+
+
+class Sponsor(db.Model):
+    """CSR sponsors shown on the home page, in admin-chosen order."""
+
+    __tablename__ = "sponsors"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    url = db.Column(db.String(500), nullable=False, default="")
+    description = db.Column(db.String(300), nullable=False, default="")
+    logo_media_id = db.Column(db.Integer, db.ForeignKey("media.id", ondelete="SET NULL"))
+    position = db.Column(db.Integer, nullable=False, default=0)
+    is_visible = db.Column(db.Boolean, nullable=False, default=True)
+
+    logo = db.relationship("Media")
 
 
 class Subscriber(db.Model):

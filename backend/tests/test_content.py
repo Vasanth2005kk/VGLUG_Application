@@ -157,3 +157,30 @@ def test_listings_sorted_by_start_or_published_date(client, admin):
     admin.put(f"/api/admin/content/blog/{old['id']}", json={**base, "published_at": "2020-01-01T00:00:00Z"})
     assert titles("/api/content?type=blog") == ["New blog", "Old blog"]
     assert [i["title"] for i in admin.get("/api/admin/content/blog").get_json()["data"]] == ["New blog", "Old blog"]
+
+
+def test_starred_items_feed_the_home_page(client, admin):
+    blog = make_content(admin, "blog", title="Starred blog")
+    event = make_content(admin, "event", title="Starred event")
+    make_content(admin, "meetup", title="Not starred")
+    draft = make_content(admin, "meetup", status="draft", title="Starred draft")
+    assert client.get("/api/starred").get_json()["data"] == []
+
+    for ctype, item in (("blog", blog), ("event", event), ("meetup", draft)):
+        r = admin.post(f"/api/admin/content/{ctype}/{item['id']}/star", json={"starred": True})
+        assert r.status_code == 200 and r.get_json()["data"]["is_starred"] is True
+
+    # Only published items, across types; the event (dated 2030) sorts before the blog (published now).
+    titles = [i["title"] for i in client.get("/api/starred").get_json()["data"]]
+    assert titles == ["Starred event", "Starred blog"]
+
+    # The admin list includes drafts too.
+    admin_titles = [i["title"] for i in admin.get("/api/admin/starred").get_json()["data"]]
+    assert sorted(admin_titles) == ["Starred blog", "Starred draft", "Starred event"]
+
+    admin.post(f"/api/admin/content/event/{event['id']}/star", json={"starred": False})
+    assert "Starred event" not in [i["title"] for i in admin.get("/api/admin/starred").get_json()["data"]]
+    assert [i["title"] for i in client.get("/api/starred").get_json()["data"]] == ["Starred blog"]
+    # Admins only.
+    assert client.post(f"/api/admin/content/blog/{blog['id']}/star", json={"starred": False}).status_code in (401, 403)
+    assert client.get("/api/admin/starred").status_code in (401, 403)

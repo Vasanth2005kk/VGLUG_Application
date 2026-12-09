@@ -18,6 +18,8 @@ const ChangePasswordPage = lazy(() => import('./pages/admin/AuthPages').then((m)
 const Dashboard = lazy(() => import('./pages/admin/Dashboard'))
 const ContentList = lazy(() => import('./pages/admin/ContentList'))
 const ContentEditor = lazy(() => import('./pages/admin/ContentEditor'))
+const StarredAdmin = lazy(() => import('./pages/admin/StarredAdmin'))
+const SponsorsAdmin = lazy(() => import('./pages/admin/SponsorsAdmin'))
 const PagesList = lazy(() => import('./pages/admin/PagesAdmin').then((m) => ({ default: m.PagesList })))
 const PageEditor = lazy(() => import('./pages/admin/PagesAdmin').then((m) => ({ default: m.PageEditor })))
 const NavigationSettings = lazy(() => import('./pages/admin/SiteSettings').then((m) => ({ default: m.NavigationSettings })))
@@ -82,6 +84,8 @@ const router = createBrowserRouter([
         children: [
           { index: true, element: <Dashboard /> },
           { path: 'password', element: <ChangePasswordPage /> },
+          { path: 'starred', element: <StarredAdmin /> },
+          { path: 'sponsors', element: <SponsorsAdmin /> },
           { path: 'content/:type', element: <KeyedList /> },
           { path: 'content/:type/:id', element: <KeyedEditor /> },
           { path: 'pages', element: <PagesList /> },

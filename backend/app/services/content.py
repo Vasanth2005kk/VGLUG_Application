@@ -96,6 +96,7 @@ def serialize_summary(item: ContentItem, likes: dict, comments: dict, liked: set
         "like_count": likes.get(item.id, 0),
         "comment_count": comments.get(item.id, 0),
         "liked": item.id in liked,
+        "is_starred": item.is_starred,
     }
 
 

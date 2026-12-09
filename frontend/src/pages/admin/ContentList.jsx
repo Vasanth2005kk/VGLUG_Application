@@ -20,6 +20,7 @@ export default function ContentList() {
   const confirm = useConfirm()
   const navigate = useNavigate()
   const [moving, setMoving] = useState(null)
+  const [starring, setStarring] = useState(null)
 
   if (!meta) return <div className="admin-body"><EmptyState title="Unknown content type" /></div>
 
@@ -71,6 +72,22 @@ export default function ContentList() {
       showToast(err.fields?.type || err.message)
     } finally {
       setMoving(null)
+    }
+  }
+
+  const toggleStar = async (item) => {
+    const starred = !item.is_starred
+    setStarring(item.id)
+    try {
+      await api.post(`/api/admin/content/${type}/${item.id}/star`, { starred })
+      res.setData(res.data.map((i) => (i.id === item.id ? { ...i, is_starred: starred } : i)))
+      showToast(starred
+        ? `Starred “${item.title}”.${item.status === 'published' ? ' It now shows on the home page.' : ' It will show on the home page once published.'}`
+        : `Removed “${item.title}” from the home page.`)
+    } catch (err) {
+      showToast(err.message)
+    } finally {
+      setStarring(null)
     }
   }
 
@@ -127,6 +144,13 @@ export default function ContentList() {
                       </td>
                       <td>
                         <div className="row-actions">
+                          {/* 0. Star — starred items appear in “From our journey” on the home page. */}
+                          <button type="button" className={`btn btn-ghost btn-sm star-toggle${item.is_starred ? ' is-starred' : ''}`}
+                            onClick={() => toggleStar(item)} disabled={starring === item.id} aria-pressed={item.is_starred}
+                            aria-label={`Show “${item.title}” on the home page`}
+                            title={item.is_starred ? 'Starred: shown on the home page. Click to unstar.' : 'Star to show on the home page'}>
+                            <Icon name="star" />
+                          </button>
                           {/* 1. View — kept in place (disabled) for unpublished items so every row lines up. */}
                           {item.status === 'published' ? (
                             <a className="btn btn-ghost btn-sm" href={item.path} target="_blank" rel="noopener noreferrer" aria-label={`View “${item.title}” on the site`} title="View on site">

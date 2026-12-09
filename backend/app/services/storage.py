@@ -18,7 +18,7 @@ from ..models import Media
 
 log = logging.getLogger(__name__)
 
-CATEGORIES = ("blogs", "events", "meetups", "join-us", "footer", "pages")
+CATEGORIES = ("blogs", "events", "meetups", "join-us", "footer", "pages", "sponsors")
 
 # Detected type -> (mime, kind, allowed extensions, canonical extension)
 FILE_TYPES = {

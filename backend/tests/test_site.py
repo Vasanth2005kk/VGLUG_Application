@@ -141,3 +141,49 @@ def test_link_items_are_validated(client, admin):
     assert admin.put("/api/admin/pages/home", json=payload).status_code == 200
     public = client.get("/api/pages/home").get_json()["data"]
     assert any(i["url"] == "https://glugucev.wordpress.com" for s in public["sections"] for i in s["items"])
+
+
+def test_sponsors_management(client, admin):
+    from .conftest import png_bytes, upload
+
+    assert client.get("/api/sponsors").get_json()["data"] == []
+    logo = upload(admin, png_bytes(), category="sponsors").get_json()["data"]
+
+    bad = admin.put("/api/admin/sponsors", json={"sponsors": [{"name": " ", "url": "javascript:alert(1)"}]})
+    assert bad.status_code == 422
+    fields = bad.get_json()["error"]["fields"]
+    assert "sponsors.0.name" in fields and "sponsors.0.url" in fields
+
+    r = admin.put("/api/admin/sponsors", json={"sponsors": [
+        {"name": "Acme  Corp", "url": "https://acme.example", "logo_media_id": logo["id"]},
+        {"name": "Hidden Ltd", "is_visible": False},
+    ]})
+    assert r.status_code == 200, r.get_json()
+    assert [s["name"] for s in r.get_json()["data"]] == ["Acme Corp", "Hidden Ltd"]
+
+    public = client.get("/api/sponsors").get_json()["data"]
+    assert [s["name"] for s in public] == ["Acme Corp"]
+    # The logo of a visible sponsor is served to visitors.
+    assert client.get(public[0]["logo"]["url"]).status_code == 200
+
+    # Removing the sponsor cleans up its now-unused logo.
+    assert admin.put("/api/admin/sponsors", json={"sponsors": []}).status_code == 200
+    assert client.get("/api/sponsors").get_json()["data"] == []
+    assert admin.get(public[0]["logo"]["url"]).status_code == 404
+    assert client.get("/api/admin/sponsors").status_code in (401, 403)
+
+
+def test_contact_map_location(client, admin):
+    assert client.get("/api/site").get_json()["data"]["footer"]["map"] is None
+    r = admin.put("/api/admin/footer", json={"map_lat": 11.9401234567, "map_lng": 79.4861, "map_zoom": 17})
+    assert r.status_code == 200, r.get_json()
+    assert client.get("/api/site").get_json()["data"]["footer"]["map"] == {"lat": 11.940123, "lng": 79.4861, "zoom": 17}
+
+    half = admin.put("/api/admin/footer", json={"map_lat": 11.94})
+    assert half.status_code == 422 and "map_lat" in half.get_json()["error"]["fields"]
+    assert admin.put("/api/admin/footer", json={"map_lat": 95, "map_lng": 79}).status_code == 422
+    assert admin.put("/api/admin/footer", json={"map_lat": 11, "map_lng": 79, "map_zoom": 25}).status_code == 422
+
+    # Clearing both coordinates removes the map.
+    assert admin.put("/api/admin/footer", json={"map_lat": None, "map_lng": None}).status_code == 200
+    assert client.get("/api/site").get_json()["data"]["footer"]["map"] is None

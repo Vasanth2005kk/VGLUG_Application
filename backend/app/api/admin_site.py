@@ -8,10 +8,12 @@ from sqlalchemy.orm import selectinload
 
 from ..errors import not_found, ok
 from ..extensions import db
-from ..models import PAGE_KEYS, SOCIAL_PLATFORMS, Media, NavItem, PageSection, SitePage, SocialLink, utcnow
+from ..models import PAGE_KEYS, SOCIAL_PLATFORMS, Media, NavItem, PageSection, SitePage, SocialLink, Sponsor, utcnow
 from ..security import admin_required, current_admin
 from ..services.media_refs import delete_if_unreferenced, sync_page_media
-from ..services.site import ALWAYS_VISIBLE, SYSTEM_NAV, get_footer, nav_tree, serialize_footer, serialize_page
+from ..services.site import (
+    ALWAYS_VISIBLE, SYSTEM_NAV, get_footer, nav_tree, serialize_footer, serialize_page, serialize_sponsor,
+)
 from ..validation import check_link, fail, is_valid_email, parse_body
 
 bp = Blueprint("admin_site", __name__, url_prefix="/api/admin")
@@ -273,6 +275,10 @@ class FooterIn(BaseModel):
     bank_branch: str = Field(default="", max_length=120)
     upi_id: str = Field(default="", max_length=120)
     copyright_text: str = Field(default="", max_length=300)
+    # Contact page map. Both coordinates or neither; null removes the map.
+    map_lat: float | None = Field(default=None, ge=-90, le=90)
+    map_lng: float | None = Field(default=None, ge=-180, le=180)
+    map_zoom: int = Field(default=16, ge=3, le=19)
     social_links: list[SocialIn] = Field(default_factory=list, max_length=20)
 
 
@@ -310,6 +316,8 @@ def update_footer():
         errors["bank_ifsc"] = "An IFSC code is 11 characters, e.g. KVBL0001208."
     if data.upi_id.strip() and not UPI_RE.match(data.upi_id.strip()):
         errors["upi_id"] = "Enter a UPI ID such as name@bank."
+    if (data.map_lat is None) != (data.map_lng is None):
+        errors["map_lat"] = "Set both latitude and longitude, or clear both to hide the map."
     for i, s in enumerate(data.social_links):
         if msg := check_link(s.url, allow_internal=False, allow_mailto=s.platform == "website"):
             errors[f"social_links.{i}.url"] = msg
@@ -325,6 +333,10 @@ def update_footer():
     ):
         setattr(footer, field, getattr(data, field).strip())
     footer.donation_qr_media_id = data.donation_qr_media_id
+    # Six decimals is about 10 cm, plenty for a building.
+    footer.map_lat = round(data.map_lat, 6) if data.map_lat is not None else None
+    footer.map_lng = round(data.map_lng, 6) if data.map_lng is not None else None
+    footer.map_zoom = data.map_zoom
     db.session.execute(SocialLink.__table__.delete())
     for i, s in enumerate(data.social_links):
         db.session.add(SocialLink(platform=s.platform, url=s.url.strip(), label=s.label.strip(), position=i))
@@ -335,3 +347,61 @@ def update_footer():
     result = serialize_footer(footer)
     result["donation_qr_media_id"] = footer.donation_qr_media_id
     return ok(result)
+
+
+# --- Sponsors ----------------------------------------------------------------------
+
+
+class SponsorIn(BaseModel):
+    name: str = Field(default="", max_length=120)
+    url: str = Field(default="", max_length=500)
+    description: str = Field(default="", max_length=300)
+    logo_media_id: int | None = None
+    is_visible: bool = True
+
+
+class SponsorsIn(BaseModel):
+    sponsors: list[SponsorIn] = Field(default_factory=list, max_length=60)
+
+
+def _all_sponsors() -> list[Sponsor]:
+    return db.session.scalars(
+        select(Sponsor).options(selectinload(Sponsor.logo)).order_by(Sponsor.position, Sponsor.id)
+    ).all()
+
+
+@bp.get("/sponsors")
+@admin_required()
+def get_sponsors():
+    return ok([serialize_sponsor(s) for s in _all_sponsors()])
+
+
+@bp.put("/sponsors")
+@admin_required()
+def update_sponsors():
+    """Replace the whole sponsor list; its order is the order shown on the home page."""
+    data = parse_body(SponsorsIn)
+    errors = {}
+    for i, s in enumerate(data.sponsors):
+        if not s.name.strip():
+            errors[f"sponsors.{i}.name"] = "Enter the sponsor's name."
+        if s.url.strip() and (msg := check_link(s.url, allow_internal=False)):
+            errors[f"sponsors.{i}.url"] = msg
+        if s.logo_media_id is not None:
+            logo = db.session.get(Media, s.logo_media_id)
+            if logo is None or logo.kind != "image":
+                errors[f"sponsors.{i}.logo_media_id"] = "Choose an uploaded image."
+    if errors:
+        fail(errors)
+
+    previous_logos = {s.logo_media_id for s in _all_sponsors() if s.logo_media_id}
+    db.session.execute(Sponsor.__table__.delete())
+    for i, s in enumerate(data.sponsors):
+        db.session.add(Sponsor(
+            name=" ".join(s.name.split()), url=s.url.strip(), description=s.description.strip(),
+            logo_media_id=s.logo_media_id, is_visible=s.is_visible, position=i,
+        ))
+    db.session.commit()
+    current_logos = {s.logo_media_id for s in data.sponsors if s.logo_media_id}
+    delete_if_unreferenced(previous_logos - current_logos)
+    return ok([serialize_sponsor(s) for s in _all_sponsors()])

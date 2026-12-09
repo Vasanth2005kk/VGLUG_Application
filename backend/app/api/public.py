@@ -11,12 +11,14 @@ from sqlalchemy.orm import selectinload
 
 from ..errors import ApiError, not_found, ok
 from ..extensions import db, limiter
-from ..models import CONTENT_TYPES, Comment, ContentItem, ContentMedia, EventDetails, Like, SitePage, Subscriber, utcnow
+from ..models import (
+    CONTENT_TYPES, Comment, ContentItem, ContentMedia, EventDetails, Like, SitePage, Sponsor, Subscriber, utcnow,
+)
 from ..security import visitor_hash
 from ..services.content import interaction_counts, iso, liked_set, serialize_detail, serialize_summary
 from ..services.email import read_unsubscribe_token, read_verify_token, subscriptions_available
 from ..services.notifications import queue_verification
-from ..services.site import get_footer, nav_tree, serialize_footer, serialize_page
+from ..services.site import get_footer, nav_tree, serialize_footer, serialize_page, serialize_sponsor
 from ..validation import is_valid_email, page_meta, pagination_args, parse_body
 
 bp = Blueprint("public", __name__, url_prefix="/api")
@@ -111,6 +113,36 @@ def list_content():
     likes, comments = interaction_counts(ids)
     liked = liked_set(ids, visitor_hash())
     return ok([serialize_summary(i, likes, comments, liked) for i in items], meta=page_meta(page, per_page, total))
+
+
+@bp.get("/sponsors")
+def sponsors():
+    rows = db.session.scalars(
+        select(Sponsor).where(Sponsor.is_visible.is_(True))
+        .options(selectinload(Sponsor.logo)).order_by(Sponsor.position, Sponsor.id)
+    ).all()
+    return ok([serialize_sponsor(s) for s in rows])
+
+
+@bp.get("/starred")
+def starred_content():
+    """Published items an admin has starred, across blogs, events and meetups, newest first.
+
+    Events and meetups are dated by their start, blogs by their published date.
+    """
+    when = func.coalesce(EventDetails.starts_at, ContentItem.published_at)
+    items = db.session.scalars(
+        select(ContentItem)
+        .outerjoin(EventDetails, EventDetails.content_id == ContentItem.id)
+        .where(ContentItem.status == "published", ContentItem.is_starred.is_(True))
+        .options(
+            selectinload(ContentItem.cover), selectinload(ContentItem.author), selectinload(ContentItem.event),
+            selectinload(ContentItem.media_links).selectinload(ContentMedia.media),
+        )
+        .order_by(when.desc().nulls_last(), ContentItem.id.desc())
+        .limit(24)
+    ).all()
+    return ok([serialize_summary(i, {}, {}, set()) for i in items])
 
 
 @bp.get("/content/<ctype>/<int:content_id>")

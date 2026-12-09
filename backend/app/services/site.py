@@ -115,5 +115,20 @@ def serialize_footer(footer: FooterSettings) -> dict:
         "bank_branch": footer.bank_branch,
         "upi_id": footer.upi_id,
         "copyright_text": footer.copyright_text,
+        "map": (
+            {"lat": footer.map_lat, "lng": footer.map_lng, "zoom": footer.map_zoom}
+            if footer.map_lat is not None and footer.map_lng is not None else None
+        ),
         "social_links": [{"id": s.id, "platform": s.platform, "url": s.url, "label": s.label} for s in socials],
+    }
+
+
+def serialize_sponsor(sponsor) -> dict:
+    return {
+        "id": sponsor.id,
+        "name": sponsor.name,
+        "url": sponsor.url,
+        "description": sponsor.description,
+        "logo": serialize_media(sponsor.logo),
+        "is_visible": sponsor.is_visible,
     }

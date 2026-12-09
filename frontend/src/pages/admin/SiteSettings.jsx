@@ -4,6 +4,8 @@ import Icon, { PLATFORM_LABELS } from '../../components/Icon'
 import { showToast } from '../../components/Interactions'
 import { ErrorState, Loading } from '../../components/States'
 import { MediaField } from '../../components/admin/MediaPicker'
+import OsmMap from '../../components/OsmMap'
+import { osmViewUrl } from '../../lib/osm'
 import { AdminHeader, Checkbox, FormNotice, SelectField, TextArea, TextField, useUnsavedChanges } from '../../components/admin/ui'
 
 const ALWAYS_VISIBLE = new Set(['home', 'join'])
@@ -161,6 +163,9 @@ export function NavigationSettings() {
   )
 }
 
+// Empty → no map; a number → that number; anything else is sent as typed so the server reports it.
+const coord = (v) => (String(v).trim() === '' ? null : Number.isFinite(Number(v)) ? Number(v) : v)
+
 const FOOTER_FIELDS = ['org_name', 'short_name', 'description', 'email', 'phone', 'address', 'registration_id', 'donation_text', 'donation_qr_alt', 'copyright_text',
   'bank_holder_name', 'bank_account_number', 'bank_ifsc', 'bank_name', 'bank_branch', 'upi_id']
 
@@ -172,10 +177,14 @@ export function FooterSettings() {
   const [notice, setNotice] = useState({})
   const [busy, setBusy] = useState(false)
 
-  const toForm = (d) => ({ ...Object.fromEntries(FOOTER_FIELDS.map((f) => [f, d[f] || ''])), donation_qr: d.donation_qr, social_links: d.social_links.map((s) => ({ ...s })) })
+  const toForm = (d) => ({
+    ...Object.fromEntries(FOOTER_FIELDS.map((f) => [f, d[f] || ''])), donation_qr: d.donation_qr, social_links: d.social_links.map((s) => ({ ...s })),
+    map_lat: d.map ? String(d.map.lat) : '', map_lng: d.map ? String(d.map.lng) : '', map_zoom: d.map?.zoom ?? 16,
+  })
   const payload = (f) => ({
     ...Object.fromEntries(FOOTER_FIELDS.map((k) => [k, f[k]])),
     donation_qr_media_id: f.donation_qr?.id ?? null,
+    map_lat: coord(f.map_lat), map_lng: coord(f.map_lng), map_zoom: f.map_zoom,
     social_links: f.social_links.map(({ platform, url, label }) => ({ platform, url, label })),
   })
 
@@ -241,6 +250,38 @@ export function FooterSettings() {
             <TextField label="Email" type="email" value={form.email} onChange={(v) => set({ email: v })} error={errors.email} hint={missing(form.email)} maxLength={200} />
             <TextField label="Phone" type="tel" value={form.phone} onChange={(v) => set({ phone: v })} error={errors.phone} hint={missing(form.phone)} maxLength={60} />
             <TextArea label="Address" className="span-2" value={form.address} onChange={(v) => set({ address: v })} hint={missing(form.address)} maxLength={500} style={{ minHeight: 80 }} />
+          </div>
+        </div>
+        <div className="panel">
+          <div className="panel-head">
+            <h2>Map location</h2>
+            {(form.map_lat || form.map_lng) && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => set({ map_lat: '', map_lng: '' })}>
+                <Icon name="close" /> Remove map
+              </button>
+            )}
+          </div>
+          <div className="panel-body">
+            <p className="muted">
+              Shown as an OpenStreetMap map on the Contact page. Click the map to drop the pin, or drag the pin to adjust it;
+              the zoom you leave it at is the zoom visitors see. Leave both coordinates empty to hide the map.
+            </p>
+            <OsmMap className="osm-map-admin" title="Choose the office location"
+              lat={Number.isFinite(coord(form.map_lat)) ? coord(form.map_lat) : undefined}
+              lng={Number.isFinite(coord(form.map_lng)) ? coord(form.map_lng) : undefined}
+              zoom={form.map_zoom} label={form.address}
+              onPick={(lat, lng, zoom) => set({ map_lat: String(lat), map_lng: String(lng), map_zoom: zoom })}
+              onZoom={(zoom) => set({ map_zoom: Math.min(19, Math.max(3, zoom)) })} />
+            <div className="form-grid two">
+              <TextField label="Latitude" inputMode="decimal" value={form.map_lat} onChange={(v) => set({ map_lat: v })} error={errors.map_lat} placeholder="e.g. 11.9401" />
+              <TextField label="Longitude" inputMode="decimal" value={form.map_lng} onChange={(v) => set({ map_lng: v })} error={errors.map_lng} placeholder="e.g. 79.4861" />
+            </div>
+            {Number.isFinite(coord(form.map_lat)) && Number.isFinite(coord(form.map_lng)) && (
+              <p className="hint">
+                Zoom {form.map_zoom} ·{' '}
+                <a href={osmViewUrl(coord(form.map_lat), coord(form.map_lng), form.map_zoom)} target="_blank" rel="noopener noreferrer">Check on openstreetmap.org</a>
+              </p>
+            )}
           </div>
         </div>
         <div className="panel">

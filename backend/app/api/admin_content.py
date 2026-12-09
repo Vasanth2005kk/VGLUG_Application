@@ -57,6 +57,10 @@ class MoveIn(BaseModel):
     type: Literal["blog", "event", "meetup"]
 
 
+class StarIn(BaseModel):
+    starred: bool
+
+
 def _clean_terms(values: list[str]) -> list[str]:
     """Trim, drop blanks and case-insensitive duplicates, keep the given order."""
     seen, out = set(), []
@@ -319,6 +323,32 @@ def move_item(ctype: str, content_id: int):
         _change_type(item, target)
         item.updated_by_id = current_admin().id
         db.session.commit()
+    return ok(_admin_payload(item))
+
+
+@bp.get("/starred")
+@admin_required()
+def list_starred():
+    """Every starred item across blogs, events and meetups, in the same order as the home page."""
+    when = func.coalesce(EventDetails.starts_at, ContentItem.published_at)
+    items = db.session.scalars(
+        select(ContentItem)
+        .outerjoin(EventDetails, EventDetails.content_id == ContentItem.id)
+        .where(ContentItem.is_starred.is_(True))
+        .options(selectinload(ContentItem.event), selectinload(ContentItem.cover), selectinload(ContentItem.author))
+        .order_by(when.desc().nulls_first(), ContentItem.id.desc())
+    ).all()
+    return ok([_admin_payload(i) for i in items])
+
+
+@bp.post("/content/<ctype>/<int:content_id>/star")
+@admin_required()
+def star_item(ctype: str, content_id: int):
+    """Star or unstar an item for the home page's "From our journey" carousel."""
+    item = _get_item(ctype, content_id)
+    item.is_starred = parse_body(StarIn).starred
+    item.updated_by_id = current_admin().id
+    db.session.commit()
     return ok(_admin_payload(item))
 
 

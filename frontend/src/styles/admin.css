@@ -232,3 +232,9 @@ body.md-fullscreen-open { overflow: hidden; }
 .comment-card { border: var(--rule) solid var(--text); background: var(--surface); padding: var(--space-4); margin-bottom: var(--space-3); }
 .comment-card .head { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; margin-bottom: var(--space-2); font-size: 0.9rem; }
 .comment-card .body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 var(--space-3); }
+
+/* Star toggle in content lists: starred items appear on the home page. */
+.star-toggle.is-starred { color: #c58a00; }
+.star-toggle.is-starred .icon { fill: currentColor; }
+
+.osm-map-admin { height: 320px; margin: var(--space-3) 0; border: var(--rule) solid var(--text); cursor: crosshair; }
